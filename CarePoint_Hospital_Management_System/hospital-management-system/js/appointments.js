@@ -1,40 +1,80 @@
 const Appointments = {
   render(){
     const query=(document.getElementById("appointmentSearch")?.value||"").toLowerCase();
-    const filter=document.getElementById("appointmentFilter")?.value||"all";
-    const today=todayISO();
+    const dateFilter=document.getElementById("appointmentFilter")?.value||"all";
+    let doctorFilter=document.getElementById("appointmentDoctorFilter")?.value||"all";
+    const statusFilter=document.getElementById("appointmentStatusFilter")?.value||"all";
+    const doctorSelect=document.getElementById("appointmentDoctorFilter");
+    const selectedDoctor=doctorSelect.value;
+    doctorSelect.innerHTML=`<option value="all">All doctors</option>${Store.all("doctors").map(d=>`<option value="${escapeHTML(d.id)}">${escapeHTML(d.name)} · ${escapeHTML(d.specialization)}</option>`).join("")}`;
+    doctorSelect.value=selectedDoctor==="all"||Store.find("doctors",selectedDoctor)?selectedDoctor:"all";
+    doctorFilter=doctorSelect.value;
+
     const rows=Store.all("appointments").filter(a=>{
       const p=Store.find("patients",a.patientId),d=Store.find("doctors",a.doctorId);
       const text=[a.id,p?.name,d?.name,a.reason].join(" ").toLowerCase();
-      const statusMatch=filter==="all"||(filter==="upcoming"&&a.date>=today&&a.status!=="Cancelled")||(filter==="past"&&a.date<today);
-      return text.includes(query)&&statusMatch;
+      const dateMatch=dateFilter==="all"||(dateFilter==="upcoming"&&isFutureSlot(a))||(dateFilter==="past"&&!isFutureSlot(a));
+      return text.includes(query)&&dateMatch&&(doctorFilter==="all"||a.doctorId===doctorFilter)&&(statusFilter==="all"||a.status===statusFilter);
     }).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
     document.getElementById("appointmentCount").textContent=`${rows.length} appointment${rows.length===1?"":"s"}`;
-    document.getElementById("appointmentsTable").innerHTML=rows.length?`<table class="data-table"><thead><tr><th>APPOINTMENT</th><th>PATIENT</th><th>DOCTOR</th><th>DATE & TIME</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>${rows.map(a=>{const p=Store.find("patients",a.patientId),d=Store.find("doctors",a.doctorId);return `<tr><td><span class="id-tag">${a.id}</span></td><td>${escapeHTML(p?.name||"Deleted patient")}</td><td>${escapeHTML(d?.name||"Deleted doctor")}</td><td>${formatDate(a.date)} · ${formatTime(a.time)}</td><td>${statusPill(a.status,a.date)}</td><td><div class="action-group">${a.status!=="Cancelled"&&a.date>=today?`<button class="table-action" data-cancel-appointment="${a.id}">Cancel</button>`:""}<button class="table-action" data-delete-appointment="${a.id}">Delete</button></div></td></tr>`}).join("")}</tbody></table>`:emptyState("▣","No appointments found","Book an appointment or change your filters.");
+    document.getElementById("appointmentsTable").innerHTML=rows.length
+      ?`<table class="data-table"><thead><tr><th scope="col">APPOINTMENT</th><th scope="col">PATIENT</th><th scope="col">DOCTOR</th><th scope="col">DATE & TIME</th><th scope="col">STATUS</th><th scope="col">ACTIONS</th></tr></thead><tbody>${rows.map(a=>{
+          const p=Store.find("patients",a.patientId),d=Store.find("doctors",a.doctorId);
+          return `<tr>
+            <td><span class="id-tag">${escapeHTML(a.id)}</span></td>
+            <td>${escapeHTML(p?.name||"Deleted patient")}</td>
+            <td>${escapeHTML(d?.name||"Deleted doctor")}</td>
+            <td>${formatDate(a.date)} · ${formatTime(a.time)}</td>
+            <td><div class="status-control">${statusPill(a.status,a.date)}<select class="status-select" data-appointment-status="${escapeHTML(a.id)}" aria-label="Change status for ${escapeHTML(a.id)}"><option ${a.status==="Scheduled"?"selected":""}>Scheduled</option><option ${a.status==="Completed"?"selected":""}>Completed</option><option ${a.status==="Cancelled"?"selected":""}>Cancelled</option></select></div></td>
+            <td><div class="action-group">
+              <button class="table-action" data-edit-appointment="${escapeHTML(a.id)}" aria-label="Edit appointment ${escapeHTML(a.id)}">Edit</button>
+              <button class="table-action" data-delete-appointment="${escapeHTML(a.id)}" aria-label="Delete appointment ${escapeHTML(a.id)}">Delete</button>
+            </div></td>
+          </tr>`;
+        }).join("")}</tbody></table>`
+      :emptyState("▣",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"No appointments found":"No appointments yet",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"No appointments match these filters.":"Book your first appointment to see it here.",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"":"Book appointment",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"":"new-appointment");
   },
-  open(){
-    if(!Store.all("patients").length||!Store.all("doctors").some(d=>d.availability==="Available")){toast("Add at least one patient and one available doctor first.",true);return;}
-    openModal({type:"appointments",title:"Book new appointment",eyebrow:"APPOINTMENT DETAILS",fields:[
-      {name:"patientId",label:"Select patient",type:"select",required:true,options:Store.all("patients").map(p=>({value:p.id,label:`${p.name} (${p.id})`}))},
-      {name:"doctorId",label:"Select doctor",type:"select",required:true,options:Store.all("doctors").filter(d=>d.availability==="Available").map(d=>({value:d.id,label:`${d.name} · ${d.specialization}`}))},
-      {name:"date",label:"Appointment date",type:"date",required:true,min:todayISO(),value:todayISO()},
-      {name:"time",label:"Appointment time",type:"time",required:true,value:"10:00"},
-      {name:"reason",label:"Visit reason",type:"textarea",required:true,full:true,placeholder:"Brief reason for the visit"}
+  open(id=null){
+    const appointment=id?Store.find("appointments",id):null;
+    const patients=Store.all("patients"),doctors=Store.all("doctors");
+    if(!patients.length||!doctors.length){toast("Add at least one patient and one doctor before booking.",true);return;}
+    const doctorOptions=doctors.filter(d=>d.availability==="Available"||d.id===appointment?.doctorId);
+    const nextSlot=new Date();nextSlot.setHours(nextSlot.getHours()+1,0,0,0);
+    const suggestedDate=`${nextSlot.getFullYear()}-${String(nextSlot.getMonth()+1).padStart(2,"0")}-${String(nextSlot.getDate()).padStart(2,"0")}`;
+    const suggestedTime=`${String(nextSlot.getHours()).padStart(2,"0")}:00`;
+    openModal({type:"appointments",title:appointment?"Edit appointment":"Book new appointment",eyebrow:"APPOINTMENT DETAILS",saveLabel:appointment?"Save changes":"Book appointment",fields:[
+      {name:"patientId",label:"Select patient",type:"select",required:true,value:appointment?.patientId,options:patients.map(p=>({value:p.id,label:`${p.name} (${p.id})`}))},
+      {name:"doctorId",label:"Select doctor",type:"select",required:true,value:appointment?.doctorId,options:doctorOptions.map(d=>({value:d.id,label:`${d.name} · ${d.specialization}`}))},
+      {name:"date",label:"Appointment date",type:"date",required:true,min:appointment?undefined:todayISO(),value:appointment?.date||suggestedDate},
+      {name:"time",label:"Appointment time",type:"time",required:true,value:appointment?.time||suggestedTime},
+      {name:"reason",label:"Visit reason",type:"textarea",required:true,full:true,value:appointment?.reason||"",placeholder:"Brief reason for the visit"},
+      {name:"status",label:"Status",type:"select",required:true,full:true,value:appointment?.status||"Scheduled",options:["Scheduled","Completed","Cancelled"]}
     ],onSave(values){
-      if(values.date<todayISO())throw new Error("Appointment date cannot be in the past.");
-      const conflict=Store.all("appointments").some(a=>a.doctorId===values.doctorId&&a.date===values.date&&a.status!=="Cancelled");
-      if(conflict)throw new Error("This doctor already has an appointment on this date. Choose another doctor or date.");
-      Store.add("appointments",{id:Store.nextId("appointments"),...values,status:"Scheduled"});
-      refreshAll();toast("Appointment booked successfully.");
+      const isPastSlot=values.date<todayISO()||(values.date===todayISO()&&values.time<=new Date().toTimeString().slice(0,5));
+      if(values.status==="Scheduled"&&isPastSlot)throw formError("Choose a date and time in the future for a scheduled appointment.","date");
+      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===values.doctorId&&a.date===values.date&&a.time===values.time&&a.status!=="Cancelled"&&values.status!=="Cancelled");
+      if(conflict)throw formError("This doctor already has an appointment at that date and time. Choose another slot.","time");
+      if(appointment){
+        Store.update("appointments",id,values);refreshAll();toast("Appointment updated successfully.");
+      }else{
+        Store.add("appointments",{id:Store.nextId("appointments"),...values});refreshAll();toast("Appointment booked successfully.");
+      }
     }});
   },
-  cancel(id){
-    const a=Store.find("appointments",id);if(!a)return;
-    if(!confirm("Cancel this appointment?"))return;
-    Store.update("appointments",id,{status:"Cancelled"});refreshAll();toast("Appointment cancelled.");
+  setStatus(id,status){
+    const appointment=Store.find("appointments",id);
+    if(!appointment||!["Scheduled","Completed","Cancelled"].includes(status))return;
+    if(status==="Scheduled"){
+      const isPastSlot=appointment.date<todayISO()||(appointment.date===todayISO()&&appointment.time<=new Date().toTimeString().slice(0,5));
+      if(isPastSlot){toast("A past appointment cannot be marked as Scheduled.",true);this.render();return;}
+      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===appointment.doctorId&&a.date===appointment.date&&a.time===appointment.time&&a.status!=="Cancelled");
+      if(conflict){toast("This doctor already has another appointment at that date and time.",true);this.render();return;}
+    }
+    Store.update("appointments",id,{status});refreshAll();toast(`Appointment marked ${status.toLowerCase()}.`);
   },
   delete(id){
-    if(!confirm("Permanently delete this appointment record?"))return;
+    const appointment=Store.find("appointments",id);if(!appointment)return;
+    if(!confirm(`Permanently delete appointment ${appointment.id}?`))return;
     Store.remove("appointments",id);refreshAll();toast("Appointment deleted.");
   }
 };
