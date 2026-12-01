@@ -34,6 +34,7 @@ const Appointments = {
         }).join("")}</tbody></table>`
       :emptyState("▣",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"No appointments found":"No appointments yet",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"No appointments match these filters.":"Book your first appointment to see it here.",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"":"Book appointment",query||doctorFilter!=="all"||statusFilter!=="all"||dateFilter!=="all"?"":"new-appointment");
   },
+  /* Validate time and doctor availability before saving an appointment. */
   open(id=null){
     const appointment=id?Store.find("appointments",id):null;
     const patients=Store.all("patients"),doctors=Store.all("doctors");
@@ -51,8 +52,8 @@ const Appointments = {
       {name:"status",label:"Status",type:"select",required:true,full:true,value:appointment?.status||"Scheduled",options:["Scheduled","Completed","Cancelled"]}
     ],onSave(values){
       const isPastSlot=values.date<todayISO()||(values.date===todayISO()&&values.time<=new Date().toTimeString().slice(0,5));
-      if(values.status==="Scheduled"&&isPastSlot)throw formError("Choose a date and time in the future for a scheduled appointment.","date");
-      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===values.doctorId&&a.date===values.date&&a.time===values.time&&a.status!=="Cancelled"&&values.status!=="Cancelled");
+      if(isPastSlot&&(!appointment||values.status==="Scheduled"))throw formError("Choose a date and time in the future for a new or scheduled appointment.","date");
+      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===values.doctorId&&a.date===values.date&&a.time===values.time);
       if(conflict)throw formError("This doctor already has an appointment at that date and time. Choose another slot.","time");
       if(appointment){
         Store.update("appointments",id,values);refreshAll();toast("Appointment updated successfully.");
@@ -61,13 +62,14 @@ const Appointments = {
       }
     }});
   },
+  /* Apply the same scheduling constraints when an appointment's status changes. */
   setStatus(id,status){
     const appointment=Store.find("appointments",id);
     if(!appointment||!["Scheduled","Completed","Cancelled"].includes(status))return;
     if(status==="Scheduled"){
       const isPastSlot=appointment.date<todayISO()||(appointment.date===todayISO()&&appointment.time<=new Date().toTimeString().slice(0,5));
       if(isPastSlot){toast("A past appointment cannot be marked as Scheduled.",true);this.render();return;}
-      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===appointment.doctorId&&a.date===appointment.date&&a.time===appointment.time&&a.status!=="Cancelled");
+      const conflict=Store.all("appointments").some(a=>a.id!==id&&a.doctorId===appointment.doctorId&&a.date===appointment.date&&a.time===appointment.time);
       if(conflict){toast("This doctor already has another appointment at that date and time.",true);this.render();return;}
     }
     Store.update("appointments",id,{status});refreshAll();toast(`Appointment marked ${status.toLowerCase()}.`);

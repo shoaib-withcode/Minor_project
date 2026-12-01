@@ -46,7 +46,7 @@ function openModal(config){
     const attrs=`id="field-${escapeHTML(f.name)}" name="${escapeHTML(f.name)}" aria-describedby="error-${escapeHTML(f.name)}" ${f.required?'aria-required="true"':""}`;
     if(f.type==="select"){const opts=(f.options||[]).map(o=>typeof o==="string"?{value:o,label:o}:o);control=`<select ${attrs}>${opts.map(o=>`<option value="${escapeHTML(o.value)}" ${String(o.value)===String(f.value??opts[0]?.value)?"selected":""}>${escapeHTML(o.label)}</option>`).join("")}</select>`;}
     else if(f.type==="textarea")control=`<textarea ${attrs} rows="3" placeholder="${escapeHTML(f.placeholder||"")}">${value}</textarea>`;
-    else control=`<input ${attrs} type="${f.type||"text"}" value="${value}" placeholder="${escapeHTML(f.placeholder||"")}" ${f.min!==undefined?`min="${f.min}"`:""} ${f.max!==undefined?`max="${f.max}"`:""}`;
+    else control=`<input ${attrs} type="${f.type||"text"}" value="${value}" placeholder="${escapeHTML(f.placeholder||"")}" ${f.min!==undefined?`min="${f.min}"`:""} ${f.max!==undefined?`max="${f.max}"`:""}>`;
     return `<div class="field ${f.full?"full":""}"><label for="field-${escapeHTML(f.name)}">${escapeHTML(f.label)}${f.required?' <span class="required-mark">*</span>':""}</label>${control}<small class="field-error" id="error-${escapeHTML(f.name)}" aria-live="polite"></small></div>`;
   }).join("");
   $("modalBackdrop").classList.add("open");$("modalBackdrop").setAttribute("aria-hidden","false");
@@ -71,6 +71,7 @@ function setFieldError(name,message){
   if(error)error.textContent=message;
   if(control)control.focus();
 }
+/* Validate required fields and field-specific formats with inline feedback. */
 function validateForm(values){
   for(const field of activeModalFields){
     const value=String(values[field.name]??"").trim();
@@ -83,9 +84,10 @@ function validateForm(values){
   return true;
 }
 function refreshAll(){Patients.render();Doctors.render();Appointments.render();renderDashboard();renderReports();}
+/* Refresh status-aware Dashboard statistics and the upcoming-appointment preview. */
 function renderDashboard(){
   const patients=Store.all("patients"),doctors=Store.all("doctors"),apps=Store.all("appointments"),today=todayISO();
-  $("statPatients").textContent=patients.length;$("statDoctors").textContent=doctors.filter(d=>d.availability==="Available").length;$("statAppointments").textContent=apps.length;$("statToday").textContent=apps.filter(a=>a.date===today&&a.status==="Scheduled").length;
+  $("statPatients").textContent=patients.length;$("statDoctors").textContent=doctors.filter(d=>d.availability==="Available").length;$("statAppointments").textContent=apps.filter(a=>a.status==="Scheduled").length;$("statToday").textContent=apps.filter(a=>a.date===today&&a.status==="Scheduled").length;
   const next=apps.filter(a=>isFutureSlot(a)&&a.status==="Scheduled").sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,5);
   $("dashboardAppointments").innerHTML=next.length?`<table class="data-table"><thead><tr><th>PATIENT</th><th>DOCTOR</th><th>DATE</th><th>STATUS</th></tr></thead><tbody>${next.map(a=>{const p=Store.find("patients",a.patientId),d=Store.find("doctors",a.doctorId);return `<tr><td><div class="person-cell"><span class="person-dot">${escapeHTML(initials(p?.name||"?"))}</span><span><b>${escapeHTML(p?.name||"Unknown")}</b><small>${escapeHTML(a.id)}</small></span></div></td><td>${escapeHTML(d?.name||"Unknown")}</td><td>${formatDate(a.date)}</td><td>${statusPill(a.status,a.date)}</td></tr>`}).join("")}</tbody></table>`:emptyState("▣","No upcoming appointments","New bookings will appear here.");
 }

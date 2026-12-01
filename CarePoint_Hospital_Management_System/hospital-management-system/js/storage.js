@@ -71,7 +71,7 @@ const Store = (() => {
     const patientIds = validateCollection(next.patients, "patient", p => {
       if (typeof p.name !== "string" || !p.name.trim()) throw new Error("Each patient needs a name.");
       if (!Number.isInteger(Number(p.age)) || Number(p.age) < 1 || Number(p.age) > 120) throw new Error(`Patient ${p.name} has an invalid age.`);
-      if (typeof p.gender !== "string" || !p.gender.trim()) throw new Error(`Patient ${p.name} needs a gender.`);
+      if (!["Male", "Female", "Other"].includes(p.gender)) throw new Error(`Patient ${p.name} needs a valid gender.`);
       if (!/^\d{10}$/.test(String(p.phone || ""))) throw new Error(`Patient ${p.name} needs a valid 10-digit phone number.`);
       if (!isEmail(String(p.email || ""))) throw new Error(`Patient ${p.name} has an invalid email address.`);
     });
