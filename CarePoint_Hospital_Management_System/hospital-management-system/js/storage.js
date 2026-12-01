@@ -2,6 +2,8 @@
 const Store = (() => {
   const KEY = "carepoint_hms_v1";
   const appointmentStatuses = ["Scheduled", "Completed", "Cancelled"];
+  const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const defaultWorkingDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
   let data;
 
   function dateOffset(days) {
@@ -22,9 +24,9 @@ const Store = (() => {
       {id:"P-1005",name:"Kabir Singh",age:51,gender:"Male",phone:"9833344455",email:"kabir@example.com",createdAt:dateOffset(-5)}
     ];
     const doctors = [
-      {id:"D-201",name:"Dr. Neha Kapoor",specialization:"Cardiology",phone:"9899001122",email:"neha@carepoint.demo",availability:"Available"},
-      {id:"D-202",name:"Dr. Arjun Rao",specialization:"Orthopedics",phone:"9899002233",email:"arjun@carepoint.demo",availability:"Available"},
-      {id:"D-203",name:"Dr. Sana Khan",specialization:"Dermatology",phone:"9899003344",email:"sana@carepoint.demo",availability:"Available"}
+      {id:"D-201",name:"Dr. Neha Kapoor",specialization:"Cardiology",phone:"9899001122",email:"neha@carepoint.demo",availability:"Available",workingDays:weekdays,startTime:"08:00",endTime:"23:30"},
+      {id:"D-202",name:"Dr. Arjun Rao",specialization:"Orthopedics",phone:"9899002233",email:"arjun@carepoint.demo",availability:"Available",workingDays:["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],startTime:"09:00",endTime:"18:00"},
+      {id:"D-203",name:"Dr. Sana Khan",specialization:"Dermatology",phone:"9899003344",email:"sana@carepoint.demo",availability:"Available",workingDays:weekdays,startTime:"08:00",endTime:"18:00"}
     ];
     const appointments = [
       {id:"A-3001",patientId:"P-1001",doctorId:"D-201",date:dateOffset(-3),time:"10:00",reason:"Regular check-up",status:"Completed"},
@@ -35,6 +37,26 @@ const Store = (() => {
       {id:"A-3006",patientId:"P-1001",doctorId:"D-203",date:dateOffset(5),time:"15:00",reason:"Skin follow-up",status:"Cancelled"}
     ];
     return {patients,doctors,appointments};
+  }
+
+  function normalizeDoctorSchedules(next) {
+    if (!next || !Array.isArray(next.patients) || !Array.isArray(next.doctors) || !Array.isArray(next.appointments)) {
+      throw new Error("Invalid saved data.");
+    }
+    return {
+      ...next,
+      doctors:next.doctors.map(doctor=>{
+        const workingDays=Array.isArray(doctor.workingDays)
+          ?[...new Set(doctor.workingDays.filter(day=>weekdays.includes(day)))]
+          :defaultWorkingDays;
+        const validHours=/^([01]\d|2[0-3]):[0-5]\d$/.test(doctor.startTime||"")
+          &&/^([01]\d|2[0-3]):[0-5]\d$/.test(doctor.endTime||"")
+          &&doctor.startTime<doctor.endTime;
+        const startTime=validHours?doctor.startTime:"09:00";
+        const endTime=validHours?doctor.endTime:"17:00";
+        return {...doctor,workingDays:workingDays.length?workingDays:defaultWorkingDays,startTime,endTime};
+      })
+    };
   }
 
   function isDate(value) {
@@ -81,6 +103,8 @@ const Store = (() => {
       if (d.phone && !/^\d{10}$/.test(String(d.phone))) throw new Error(`Doctor ${d.name} has an invalid phone number.`);
       if (!isEmail(String(d.email || ""))) throw new Error(`Doctor ${d.name} has an invalid email address.`);
       if (d.availability && !["Available", "On leave"].includes(d.availability)) throw new Error(`Doctor ${d.name} has an invalid availability.`);
+      if (!Array.isArray(d.workingDays) || !d.workingDays.length || d.workingDays.some(day=>!weekdays.includes(day))) throw new Error(`Doctor ${d.name} needs at least one valid working day.`);
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.startTime||"") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.endTime||"") || d.startTime>=d.endTime) throw new Error(`Doctor ${d.name} needs valid working hours.`);
     });
     const slots = new Set();
     validateCollection(next.appointments, "appointment", a => {
@@ -100,8 +124,10 @@ const Store = (() => {
   function load() {
     try {
       const saved = localStorage.getItem(KEY);
-      data = saved ? JSON.parse(saved) : sampleData();
+      const parsed = saved ? JSON.parse(saved) : sampleData();
+      data = normalizeDoctorSchedules(parsed);
       if (!data || !Array.isArray(data.patients) || !Array.isArray(data.doctors) || !Array.isArray(data.appointments)) throw new Error("Invalid data");
+      if (saved && JSON.stringify(parsed)!==JSON.stringify(data)) save();
     } catch (error) {
       data = sampleData();
       save();
@@ -123,7 +149,7 @@ const Store = (() => {
     const max = data[type].reduce((n,item) => Math.max(n,Number((item.id||"").split("-")[1])||0), type==="patients"?1000:type==="doctors"?200:3000);
     return `${prefix}-${max+1}`;
   }
-  function replace(next) { data = validateData(next); save(); }
+  function replace(next) { data = validateData(normalizeDoctorSchedules(next)); save(); }
   load();
   return {load,save,all,find,add,update,remove,nextId,replace,validateData,sampleData,exportData:()=>JSON.parse(JSON.stringify(data))};
 })();

@@ -1,12 +1,17 @@
 const Patients = {
+  page:1,
+  sortKey:"name",
+  sortDirection:1,
   render() {
     const query = (document.getElementById("patientSearch")?.value||"").toLowerCase();
-    const rows = Store.all("patients").filter(p => [p.id,p.name,p.phone,p.email].join(" ").toLowerCase().includes(query));
+    const rows = sortRows(Store.all("patients").filter(p => [p.id,p.name,p.phone,p.email].join(" ").toLowerCase().includes(query)),this.sortKey,this.sortDirection);
     document.getElementById("patientCount").textContent = `${rows.length} patient${rows.length===1?"":"s"}`;
+    this.page=Math.max(1,Math.min(this.page,Math.max(1,Math.ceil(rows.length/10))));
+    const pageRows=rows.slice((this.page-1)*10,this.page*10);
     /* UX fix #5: contextual empty state + #6: scope="col" on headers for screen-reader column association */
     document.getElementById("patientsTable").innerHTML = rows.length
-      ? `<table class="data-table"><thead><tr><th scope="col">PATIENT</th><th scope="col">AGE / GENDER</th><th scope="col">PHONE</th><th scope="col">REGISTERED</th><th scope="col">ACTIONS</th></tr></thead><tbody>${rows.map(p=>`<tr>
-          <td><div class="person-cell"><span class="person-dot" aria-hidden="true">${escapeHTML(initials(p.name))}</span><span><b>${escapeHTML(p.name)}</b><small>${escapeHTML(p.id)}</small></span></div></td>
+      ? `<table class="data-table"><thead><tr><th scope="col"><button class="sort-button" data-sort-table="patients" data-sort-key="name">PATIENT</button></th><th scope="col"><button class="sort-button" data-sort-table="patients" data-sort-key="age">AGE / GENDER</button></th><th scope="col"><button class="sort-button" data-sort-table="patients" data-sort-key="phone">PHONE</button></th><th scope="col"><button class="sort-button" data-sort-table="patients" data-sort-key="createdAt">REGISTERED</button></th><th scope="col">ACTIONS</th></tr></thead><tbody>${pageRows.map(p=>`<tr>
+          <td><div class="person-cell"><span class="person-dot" aria-hidden="true">${escapeHTML(initials(p.name))}</span><span><button class="person-view" data-view-patient="${escapeHTML(p.id)}">${escapeHTML(p.name)}</button><small>${escapeHTML(p.id)}</small></span></div></td>
           <td>${escapeHTML(p.age)} yrs · ${escapeHTML(p.gender)}</td>
           <td>${escapeHTML(p.phone||"—")}</td>
           <td>${formatDate(p.createdAt)}</td>
@@ -14,9 +19,11 @@ const Patients = {
             <button class="table-action" data-edit-patient="${escapeHTML(p.id)}" aria-label="Edit ${escapeHTML(p.name)}">Edit</button>
             <button class="table-action" data-delete-patient="${escapeHTML(p.id)}" aria-label="Delete ${escapeHTML(p.name)}">Delete</button>
           </div></td>
-        </tr>`).join("")}</tbody></table>`
+        </tr>`).join("")}</tbody></table>${paginationMarkup("patients",this.page,rows.length)}`
       : emptyState("♙",query?"No patients found":"No patients yet",query?"No patients match your search.":"Add your first patient to get started.",query?"":"Add patient",query?"":"new-patient");
   },
+  toggleSort(key){this.sortDirection=this.sortKey===key?-this.sortDirection:1;this.sortKey=key;this.page=1;this.render();},
+  setPage(page){this.page=page;this.render();},
   open(id=null) {
     const p = id ? Store.find("patients",id) : null;
     /* UX fix #4: saveLabel matches the action */
