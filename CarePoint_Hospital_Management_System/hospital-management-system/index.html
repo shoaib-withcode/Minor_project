@@ -30,7 +30,12 @@
       <p class="muted">Sign in to open the CarePoint demo.</p>
       <label class="login-field">Username<input id="loginUsername" name="username" autocomplete="username" required></label>
       <label class="login-field">Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
-      <p class="login-credentials">Demo credentials: <b>admin</b> / <b>CarePointDemo123</b></p>
+      <div class="login-credentials">
+        <b>Demo accounts</b><br>
+        Admin: <b>admin</b> / <b>admin123</b><br>
+        Doctor: <b>dr.kapoor</b> / <b>doctor123</b><br>
+        Viewer: <b>viewer</b> / <b>viewer123</b>
+      </div>
       <p class="login-error" id="loginError" role="alert" aria-live="polite"></p>
       <button class="btn btn-primary login-submit" type="submit">Sign in</button>
       <p class="login-note">Demo login only, not real security.</p>
@@ -57,8 +62,8 @@
           <span class="storage-status"><i></i> Storage active</span>
         </div>
         <div class="profile-row">
-          <div class="avatar avatar-purple" aria-hidden="true">CP</div>
-          <div><strong>Clinic Admin</strong><small>Workspace manager</small></div>
+          <div class="avatar avatar-purple" id="sidebarAvatar" aria-hidden="true">CP</div>
+          <div><strong id="sidebarUserName">Clinic Admin</strong><small class="role-badge" id="sidebarRoleBadge">Admin</small></div>
           <button class="profile-dots" id="sidebarProfileMenu" type="button" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="false">•••</button>
           <div class="sidebar-profile-menu" id="sidebarProfileMenuPanel" role="menu" aria-hidden="true">
             <button type="button" role="menuitem" data-profile-action="logout">Logout</button>

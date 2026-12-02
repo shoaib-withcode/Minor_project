@@ -46,9 +46,60 @@ function doctorScheduleCheck(doctor,date,time){
   if(time<doctor.startTime||time>=doctor.endTime)return {field:"time",message:`${doctor.name} is available from ${formatTime(doctor.startTime)} to ${formatTime(doctor.endTime)} on ${day}.`};
   return null;
 }
-const DEMO_USERNAME="admin",DEMO_PASSWORD="CarePointDemo123",DEMO_SESSION_KEY="carepoint_demo_session";
+const DEMO_ACCOUNTS={
+  admin:{password:"admin123",role:"admin",doctorId:null,name:"Admin"},
+  "dr.kapoor":{password:"doctor123",role:"doctor",doctorId:"D-201",name:"Dr. Neha Kapoor"},
+  viewer:{password:"viewer123",role:"viewer",doctorId:null,name:"Viewer"}
+};
+const DEMO_SESSION_KEY="carepoint_demo_session";
 const THEME_STORAGE_KEY="carepoint_theme";
-function isDemoAuthenticated(){return sessionStorage.getItem(DEMO_SESSION_KEY)==="authenticated";}
+function getDemoSession(){
+  try{
+    const session=JSON.parse(sessionStorage.getItem(DEMO_SESSION_KEY)||"null");
+    const account=session&&DEMO_ACCOUNTS[session.username];
+    if(!account||session.role!==account.role||session.doctorId!==account.doctorId)return null;
+    return {username:session.username,role:session.role,doctorId:session.doctorId};
+  }catch(error){
+    sessionStorage.removeItem(DEMO_SESSION_KEY);
+    return null;
+  }
+}
+function isDemoAuthenticated(){return getDemoSession()!==null;}
+function currentRole(){return getDemoSession()?.role||null;}
+function denyPermission(){toast("You don't have permission to do that.",true);return false;}
+function requireAdminPermission(){return currentRole()==="admin"||denyPermission();}
+function canManageRecords(){return currentRole()==="admin";}
+function canChangeAppointmentStatus(id){
+  const session=getDemoSession(),appointment=Store.find("appointments",id);
+  return session?.role==="admin"||(session?.role==="doctor"&&appointment?.doctorId===session.doctorId);
+}
+function canViewPatient(id){
+  const session=getDemoSession();
+  return session?.role!=="doctor"||Store.all("appointments").some(a=>a.patientId===id&&a.doctorId===session.doctorId);
+}
+function canViewDoctor(id){
+  const session=getDemoSession();
+  return session?.role!=="doctor"||session.doctorId===id;
+}
+function visibleAppointments(){
+  const session=getDemoSession(),appointments=Store.all("appointments");
+  return session?.role==="doctor"?appointments.filter(a=>a.doctorId===session.doctorId):appointments;
+}
+function applyRolePermissions(){
+  const session=getDemoSession();
+  if(!session)return;
+  const admin=session.role==="admin",doctor=session.role==="doctor";
+  $("sidebarUserName").textContent=DEMO_ACCOUNTS[session.username].name;
+  $("sidebarRoleBadge").textContent=session.role;
+  $("sidebarAvatar").textContent=initials(DEMO_ACCOUNTS[session.username].name)||"CP";
+  $("topProfileMenu").textContent=initials(DEMO_ACCOUNTS[session.username].name)||"CP";
+  document.querySelectorAll('[data-page="patients"],[data-page="doctors"]').forEach(el=>{el.hidden=doctor;});
+  document.querySelectorAll('[data-action="new-patient"],[data-action="new-doctor"],[data-action="new-appointment"],[data-action="load-sample"]').forEach(el=>{el.hidden=!admin;});
+  $("detailBookAppointment").hidden=!admin;
+  $("exportBackup").hidden=doctor;
+  $("exportBackup2").hidden=doctor;
+  $("importBackup").closest(".file-label").hidden=!admin;
+}
 function initialTheme(){
   const saved=localStorage.getItem(THEME_STORAGE_KEY);
   if(saved==="light"||saved==="dark")return saved;
@@ -73,6 +124,8 @@ function showApp(){
   document.body.classList.add("authenticated");
   $("appShell").setAttribute("aria-hidden","false");
   $("loginScreen").setAttribute("aria-hidden","true");
+  applyRolePermissions();
+  refreshAll();
 }
 function logoutDemo(){
   sessionStorage.removeItem(DEMO_SESSION_KEY);
@@ -83,9 +136,14 @@ function logoutDemo(){
   showLogin();
 }
 function navigate(page){
-  if(!isDemoAuthenticated()){showLogin();return;}
+  const session=getDemoSession();
+  if(!session){showLogin();return;}
   const allowed=["dashboard","patients","doctors","appointments","reports"];
   if(!allowed.includes(page))page="dashboard";
+  if(session.role==="doctor"&&(page==="patients"||page==="doctors")){
+    denyPermission();
+    page="dashboard";
+  }
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===`page-${page}`));
   document.querySelectorAll(".nav-link").forEach(b=>{
     const isActive=b.dataset.page===page;
@@ -153,7 +211,10 @@ function validateForm(values){
 function refreshAll(){Patients.render();Doctors.render();Appointments.render();renderDashboard();renderReports();}
 /* Refresh status-aware Dashboard statistics and the upcoming-appointment preview. */
 function renderDashboard(){
-  const patients=Store.all("patients"),doctors=Store.all("doctors"),apps=Store.all("appointments"),today=todayISO();
+  const session=getDemoSession(),apps=visibleAppointments(),allPatients=Store.all("patients"),allDoctors=Store.all("doctors"),today=todayISO();
+  const patientIds=new Set(apps.map(a=>a.patientId));
+  const patients=session?.role==="doctor"?allPatients.filter(p=>patientIds.has(p.id)):allPatients;
+  const doctors=session?.role==="doctor"?allDoctors.filter(d=>d.id===session.doctorId):allDoctors;
   $("statPatients").textContent=patients.length;$("statDoctors").textContent=doctors.filter(d=>d.availability==="Available").length;$("statAppointments").textContent=apps.filter(a=>a.status==="Scheduled").length;$("statToday").textContent=apps.filter(a=>a.date===today&&a.status==="Scheduled").length;
   const next=apps.filter(a=>isFutureSlot(a)&&a.status==="Scheduled").sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,5);
   $("dashboardAppointments").innerHTML=next.length?`<table class="data-table"><thead><tr><th>PATIENT</th><th>DOCTOR</th><th>DATE</th><th>STATUS</th></tr></thead><tbody>${next.map(a=>{const p=Store.find("patients",a.patientId),d=Store.find("doctors",a.doctorId);return `<tr><td><div class="person-cell"><span class="person-dot">${escapeHTML(initials(p?.name||"?"))}</span><span><button class="person-view" data-view-patient="${escapeHTML(p?.id||"")}">${escapeHTML(p?.name||"Unknown")}</button><small>${escapeHTML(a.id)}</small></span></div></td><td><button class="person-view" data-view-doctor="${escapeHTML(d?.id||"")}">${escapeHTML(d?.name||"Unknown")}</button></td><td>${formatDate(a.date)}</td><td>${statusPill(a.status,a.date)}</td></tr>`}).join("")}</tbody></table>`:emptyState("▣","No upcoming appointments","New bookings will appear here.");
@@ -168,12 +229,13 @@ function closeDetail(){
 function openDetail(type,id){
   const record=Store.find(type==="patient"?"patients":"doctors",id);
   if(!record)return;
+  if((type==="patient"&&!canViewPatient(id))||(type==="doctor"&&!canViewDoctor(id))){denyPermission();return;}
   detailPreviousFocus=document.activeElement;
   activeDetail={type,id};
   $("detailEyebrow").textContent=type==="patient"?"PATIENT DETAILS":"DOCTOR DETAILS";
   $("detailTitle").textContent=record.name;
   if(type==="patient"){
-    const history=Store.all("appointments").filter(a=>a.patientId===id).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+    const history=Store.all("appointments").filter(a=>a.patientId===id&&(currentRole()!=="doctor"||a.doctorId===getDemoSession().doctorId)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
     $("detailContent").innerHTML=`<dl class="detail-facts"><div><dt>Patient ID</dt><dd>${escapeHTML(record.id)}</dd></div><div><dt>Age / gender</dt><dd>${escapeHTML(record.age)} · ${escapeHTML(record.gender)}</dd></div><div><dt>Phone</dt><dd>${escapeHTML(record.phone||"—")}</dd></div><div><dt>Email</dt><dd>${escapeHTML(record.email||"—")}</dd></div></dl><section class="detail-section"><h3>Appointment history</h3>${history.length?`<div class="detail-appointment-list">${history.map(a=>{const doctor=Store.find("doctors",a.doctorId);return `<article class="detail-appointment"><div><b>${escapeHTML(a.id)}</b><small>${formatDate(a.date)} · ${formatTime(a.time)}<br>${escapeHTML(a.reason)}</small></div><button class="person-view" data-view-doctor="${escapeHTML(doctor?.id||"")}">${escapeHTML(doctor?.name||"Unknown doctor")}</button>${statusPill(a.status,a.date)}</article>`}).join("")}</div>`:emptyState("▣","No appointment history","Appointments for this patient will appear here.")}</section>`;
   }else{
     const upcoming=Store.all("appointments").filter(a=>a.doctorId===id&&a.status==="Scheduled"&&isFutureSlot(a)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
@@ -194,14 +256,17 @@ function reportBarSvg(title,items){
   return `<svg class="report-svg" viewBox="0 0 590 ${height}" role="img" aria-label="${escapeHTML(title)}"><title>${escapeHTML(title)}</title>${bars}</svg>`;
 }
 function renderReports(){
-  const apps=Store.all("appointments");
-  $("reportPatients").textContent=Store.all("patients").length;
-  $("reportDoctors").textContent=Store.all("doctors").length;
+  const session=getDemoSession(),apps=visibleAppointments();
+  const patientIds=new Set(apps.map(a=>a.patientId));
+  const reportPatients=session?.role==="doctor"?patientIds.size:Store.all("patients").length;
+  const reportDoctors=session?.role==="doctor"?(Store.find("doctors",session.doctorId)?1:0):Store.all("doctors").length;
+  $("reportPatients").textContent=reportPatients;
+  $("reportDoctors").textContent=reportDoctors;
   $("reportUpcoming").textContent=apps.filter(a=>a.status==="Scheduled").length;
   $("reportCompleted").textContent=apps.filter(a=>a.status==="Completed").length;
   $("reportCancelled").textContent=apps.filter(a=>a.status==="Cancelled").length;
   const statuses=["Scheduled","Completed","Cancelled"].map(status=>({label:status,status,value:apps.filter(a=>a.status===status).length}));
-  const doctors=Store.all("doctors").map(doctor=>({label:doctor.name,value:apps.filter(a=>a.doctorId===doctor.id).length}));
+  const doctors=Store.all("doctors").filter(doctor=>session?.role!=="doctor"||doctor.id===session.doctorId).map(doctor=>({label:doctor.name,value:apps.filter(a=>a.doctorId===doctor.id).length}));
   const daily=[];
   for(let offset=6;offset>=0;offset--){
     const date=new Date();date.setDate(date.getDate()-offset);
@@ -212,13 +277,20 @@ function renderReports(){
   $("reportDoctorChart").innerHTML=doctors.length?reportBarSvg("Appointments per doctor",doctors):emptyState("⚕","No doctors yet","Add doctors to see appointment totals.");
   $("report7DayChart").innerHTML=reportBarSvg("Appointments over the last 7 days",daily);
 }
-function exportBackup(){const blob=new Blob([JSON.stringify(Store.exportData(),null,2)],{type:"application/json"});downloadBlob(blob,`carepoint-backup-${todayISO()}.json`);toast("Backup exported.");}
+function exportBackup(){
+  const role=currentRole();
+  if(!role||role==="doctor"){denyPermission();return;}
+  const blob=new Blob([JSON.stringify(Store.exportData(),null,2)],{type:"application/json"});
+  downloadBlob(blob,`carepoint-backup-${todayISO()}.json`);
+  toast("Backup exported.");
+}
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
 function exportCSV(){
-  const rows=[["Appointment ID","Patient","Doctor","Date","Time","Reason","Status"],...Store.all("appointments").map(a=>[a.id,Store.find("patients",a.patientId)?.name||"",Store.find("doctors",a.doctorId)?.name||"",a.date,a.time,a.reason,a.status])];
+  const rows=[["Appointment ID","Patient","Doctor","Date","Time","Reason","Status"],...visibleAppointments().map(a=>[a.id,Store.find("patients",a.patientId)?.name||"",Store.find("doctors",a.doctorId)?.name||"",a.date,a.time,a.reason,a.status])];
   const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");downloadBlob(new Blob([csv],{type:"text/csv"}),`carepoint-report-${todayISO()}.csv`);toast("CSV report exported.");
 }
 function importBackup(file){
+  if(!requireAdminPermission())return;
   const reader=new FileReader();
   reader.onload=()=>{
     try{
@@ -235,6 +307,7 @@ function importBackup(file){
   reader.readAsText(file);
 }
 function loadSampleData(){
+  if(!requireAdminPermission())return;
   const current=Store.exportData();
   if(current.patients.length+current.doctors.length+current.appointments.length>0
     &&!confirm("Loading sample data will replace all current patients, doctors, and appointments. Continue?"))return;
@@ -279,12 +352,17 @@ $("recordForm").addEventListener("submit",e=>{
 $("loginForm").addEventListener("submit",e=>{
   e.preventDefault();
   const username=$("loginUsername").value.trim(),password=$("loginPassword").value;
-  if(username!==DEMO_USERNAME||password!==DEMO_PASSWORD){
+  const account=DEMO_ACCOUNTS[username];
+  if(!account||password!==account.password){
     $("loginError").textContent="That username or password is not correct.";
     $("loginPassword").focus();
     return;
   }
-  sessionStorage.setItem(DEMO_SESSION_KEY,"authenticated");
+  sessionStorage.setItem(DEMO_SESSION_KEY,JSON.stringify({
+    username,
+    role:account.role,
+    doctorId:account.doctorId
+  }));
   $("loginError").textContent="";
   showApp();
   navigate(location.hash.slice(1)||"dashboard");
@@ -360,8 +438,9 @@ document.querySelectorAll("[data-profile-action]").forEach(button=>{
   button.addEventListener("click",()=>{
     const action=button.dataset.profileAction;
     if(action==="logout"){logoutDemo();return;}
+    const session=getDemoSession(),account=session?DEMO_ACCOUNTS[session.username]:null;
     toast(action==="profile"
-      ?"Clinic Admin · Workspace manager"
+      ?`${account?.name||"Demo user"} · ${session?.role||"user"}`
       :"This demo workspace stores records only in this browser.");
     closeProfileMenu();
   });

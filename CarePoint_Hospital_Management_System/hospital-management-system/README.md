@@ -1,40 +1,43 @@
 # CarePoint — Hospital Management System
 
-A browser-based OPD management minor project built with HTML, CSS, Vanilla JavaScript and LocalStorage.
+A browser-based OPD management demo built with HTML, CSS, Vanilla JavaScript and browser storage.
 
 ## Features
-- Dashboard with patient, doctor and appointment statistics
-- Patient CRUD: add, view, edit, search and delete
-- Doctor CRUD: add, view, edit, search and delete
-- Appointment create, edit, status updates and deletion
-- Prevents duplicate doctor/date/time bookings and bookings in the past
-- Patient and doctor search; appointment date, doctor and status filters
-- Inline validation, linked-record handling, toast notifications and empty states
-- Reports with CSV export
-- SVG report charts for appointment status, doctor totals and the last seven days
-- JSON backup export and validated import
-- Loadable sample data (five patients, three doctors and six appointments)
-- Demo login (`admin` / `CarePointDemo123`) with a tab-only session; this is not real security
-- Light and dark themes, initially matched to the system preference and saved in this browser
-- Patient and doctor detail views with related appointments and appointment prefill
+- Dashboard statistics and upcoming appointment list
+- Patient and doctor directories with add, edit, delete, search and detail views
+- Appointment booking, editing, status updates and deletion
+- Booking checks for past dates, duplicate slots, doctor working days and working hours
+- Appointment search and date, doctor and status filters
+- Reports with CSV export and SVG charts for appointment status, doctor totals and the last seven days
+- JSON backup export, validated import and replaceable sample data (five patients, three doctors and six appointments)
+- Patient appointment history and doctor upcoming appointments, with booking-form prefill
 - Printable appointment slips
 - Sortable patient, doctor and appointment tables with 10-row pagination
-- Doctor working days and hours, with booking checks and an “Available today” indicator
+- Doctor specialization shown in the appointment form
+- Light and dark themes, initially matched to system preference and saved in the browser
 - Responsive layout for desktop and mobile
-- No backend, database server or heavy framework
+
+## Demo accounts and roles
+
+| Role | Username | Password | Access |
+| --- | --- | --- | --- |
+| Admin | `admin` | `admin123` | Full access to records, appointments, reports and data-management actions |
+| Doctor | `dr.kapoor` | `doctor123` | Linked to doctor ID `D-201`; sees their own appointments and associated patients, and can change status on their own appointments |
+| Viewer | `viewer` | `viewer123` | Read-only access to records and reports |
+
+The login screen displays these credentials. The session is kept in `sessionStorage` and ends when the tab session ends or the user logs out. The login and client-side role checks are for demonstration only; they are not security controls.
 
 ## Run the project
-1. Extract the ZIP.
-2. Open the `hospital-management-system` folder in VS Code.
-3. Open `index.html` using the Live Server extension, or open the file directly in a modern browser.
-4. Sign in with the demo credentials shown on the login screen (`admin` / `CarePointDemo123`).
-5. The app starts with sample records. Use **Load sample data** on the dashboard or Reports page to restore the complete demo dataset. This replaces current records after confirmation.
+1. Open the `hospital-management-system` folder in VS Code.
+2. Open `index.html` with the Live Server extension, or open it directly in a modern browser.
+3. Sign in with one of the demo accounts above.
+4. A new browser workspace starts with sample records. **Load sample data** on the dashboard or Reports page can restore the demo dataset after confirmation, replacing current records.
 
 ## Data storage
-The application stores records in browser LocalStorage under `carepoint_hms_v1`. Data is specific to the browser and device. Clearing browser site data may erase it. Use **Export JSON backup** regularly.
+Records are stored in browser LocalStorage under `carepoint_hms_v1`. Data is specific to the browser and device; clearing browser site data may erase it. Use **Export JSON backup** to save a copy. Login state is stored separately in `sessionStorage`.
 
-## Important limitations
-This is an educational demonstration, not production hospital software. The hardcoded demo login is not real security; there is no server-side validation, multi-user synchronization, encrypted database, or medical-data compliance controls. Do not store real patient or sensitive medical information.
+## Limitations
+CarePoint is an educational demonstration, not production hospital software. It has no backend, server-side authentication or authorization, shared database, multi-user synchronization, encrypted medical database, or medical-data compliance controls. LocalStorage data and client-side permissions can be inspected or changed by anyone with access to the browser. Demo login is not real security. Do not store real patient or sensitive medical information.
 
 ## Project structure
 ```text
